@@ -27,14 +27,20 @@ func drawBadge(letter: String, rgb: UInt32, in r: NSRect, ring: Bool) {
     str.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2))
 }
 
-/// Renders `draw(size)` at all icon sizes and assembles an .icns with iconutil.
+/// Assemble modern PNG-backed ICNS entries in memory so CLI builds also work without WindowServer.
 func writeIcns(to out: String, draw: (CGFloat) -> Void) -> Bool {
-    let set = NSTemporaryDirectory() + "ca-icon-\(getpid()).iconset"
-    try? FileManager.default.createDirectory(atPath: set, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(atPath: set) }
-    let sizes: [(Int, String)] = [(16, "16x16"), (32, "16x16@2x"), (32, "32x32"), (64, "32x32@2x"), (128, "128x128"),
-        (256, "128x128@2x"), (256, "256x256"), (512, "256x256@2x"), (512, "512x512"), (1024, "512x512@2x")]
-    for (px, name) in sizes {
+    func chunk(_ type: String, _ payload: Data) -> Data {
+        var result = Data(type.utf8)
+        var length = UInt32(payload.count + 8).bigEndian
+        withUnsafeBytes(of: &length) { result.append(contentsOf: $0) }
+        result.append(payload)
+        return result
+    }
+
+    var images = Data()
+    let sizes = [(16, "icp4"), (32, "ic11"), (32, "icp5"), (64, "ic12"), (128, "ic07"),
+                 (256, "ic13"), (256, "ic08"), (512, "ic14"), (512, "ic09"), (1024, "ic10")]
+    for (px, type) in sizes {
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -44,15 +50,10 @@ func writeIcns(to out: String, draw: (CGFloat) -> Void) -> Bool {
         ctx.imageInterpolation = .high
         draw(CGFloat(px))
         NSGraphicsContext.restoreGraphicsState()
-        guard let png = rep.representation(using: .png, properties: [:]),
-              (try? png.write(to: URL(fileURLWithPath: "\(set)/icon_\(name).png"))) != nil else { return false }
+        guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+        images.append(chunk(type, png))
     }
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-    p.arguments = ["-c", "icns", "-o", out, set]
-    guard (try? p.run()) != nil else { return false }
-    p.waitUntilExit()
-    return p.terminationStatus == 0
+    return (try? chunk("icns", images).write(to: URL(fileURLWithPath: out), options: .atomic)) != nil
 }
 
 /// Claude's own icon with a coloured letter badge in the corner, for per-account launchers.
@@ -76,12 +77,12 @@ func mascotImage(width: CGFloat) -> NSImage? {
 
 /// The app's own icon: the mascot standing on an indigo tile.
 @MainActor
-func writeAppIcon(to out: String) -> Bool {
+func writeAppIcon(to out: String, artwork: NSImage? = nil) -> Bool {
     writeIcns(to: out) { s in
         let tile = NSRect(x: s * 0.08, y: s * 0.08, width: s * 0.84, height: s * 0.84)
         let path = NSBezierPath(roundedRect: tile, xRadius: s * 0.19, yRadius: s * 0.19)
         NSGradient(starting: nsColor(0x6366f1), ending: nsColor(0x3730a3))?.draw(in: path, angle: -60)
         let w = s * 0.62
-        mascotImage(width: w)?.draw(in: NSRect(x: (s - w) / 2, y: s * 0.5 - w * 56 / 64 * 0.5 - s * 0.02, width: w, height: w * 56 / 64))
+        (artwork ?? mascotImage(width: w))?.draw(in: NSRect(x: (s - w) / 2, y: s * 0.5 - w * 56 / 64 * 0.5 - s * 0.02, width: w, height: w * 56 / 64))
     }
 }

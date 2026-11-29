@@ -8,17 +8,30 @@ VERSION="${VERSION:-0.0.0-dev}"
 IDENTITY="${SIGN_IDENTITY:--}"
 APP="build/Claude Accounts.app"
 
-swift build -c release --arch arm64 --arch x86_64
-BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/ClaudeAccounts"
-
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BIN" "$APP/Contents/MacOS/ClaudeAccounts"
-SPARKLE_FW="$(find .build/artifacts -path '*macos-arm64_x86_64/Sparkle.framework' -maxdepth 6 | head -1)"
-[ -d "$SPARKLE_FW" ] || { echo "Sparkle.framework not found (run swift build first)"; exit 1; }
-ditto "$SPARKLE_FW" "$APP/Contents/Frameworks/Sparkle.framework"
-# The app is not sandboxed, so Sparkle's XPC helper services are not needed.
-rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
-"$APP/Contents/MacOS/ClaudeAccounts" --render-app-icon "$APP/Contents/Resources/AppIcon.icns"
+# Local builds use the system SDK and have no update feed or external dependencies.
+STANDALONE=false
+if [[ "${1:-}" == "--standalone" ]]; then STANDALONE=true; fi
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+if "$STANDALONE"; then
+  # The standalone macOS 27 CLT ships without the SwiftUI State macro plugin.
+  sdk="${SDKROOT:-$(xcrun --sdk macosx26.5 --show-sdk-path 2>/dev/null || xcrun --sdk macosx --show-sdk-path)}"
+  mkdir -p build/local
+  for arch in arm64 x86_64; do
+    xcrun swiftc -sdk "$sdk" -O -whole-module-optimization -target "$arch-apple-macos13.0" \
+      -module-cache-path build/local/modules -o "build/local/ClaudeAccounts-$arch" Sources/ClaudeAccounts/*.swift
+  done
+  xcrun lipo -create build/local/ClaudeAccounts-{arm64,x86_64} -output "$APP/Contents/MacOS/ClaudeAccounts"
+else
+  swift build -c release --arch arm64 --arch x86_64
+  BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/ClaudeAccounts"
+  cp "$BIN" "$APP/Contents/MacOS/ClaudeAccounts"
+  SPARKLE_FW="$(find .build/artifacts -path '*macos-arm64_x86_64/Sparkle.framework' -maxdepth 6 | head -1)"
+  [ -d "$SPARKLE_FW" ] || { echo "Sparkle.framework not found"; exit 1; }
+  ditto "$SPARKLE_FW" "$APP/Contents/Frameworks/Sparkle.framework"
+  rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
+fi
+"$APP/Contents/MacOS/ClaudeAccounts" --render-app-icon "$APP/Contents/Resources/AppIcon.icns" docs/mascot.png
 
 cat >"$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -37,10 +50,6 @@ cat >"$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>SUFeedURL</key><string>https://github.com/tschannik/claude-accounts/releases/latest/download/appcast.xml</string>
-  <key>SUPublicEDKey</key><string>7CIGgvQcCsp/x/wvEw8RZGABc3b+306wjjHYMx0szMo=</string>
-  <key>SUEnableAutomaticChecks</key><true/>
-  <key>SUScheduledCheckInterval</key><integer>86400</integer>
   <key>CFBundleURLTypes</key><array>
     <dict><key>CFBundleURLName</key><string>Claude link</string>
           <key>CFBundleURLSchemes</key><array><string>claude</string></array></dict>
@@ -53,8 +62,18 @@ PLIST
 # Sign inside-out: Sparkle's helpers, then the framework, then the app (hardened runtime for releases).
 FW="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
 if [ "$IDENTITY" = "-" ]; then SIGN=(codesign --force --sign -); else SIGN=(codesign --force --options runtime --timestamp --sign "$IDENTITY"); fi
-"${SIGN[@]}" "$FW/Autoupdate"
-"${SIGN[@]}" "$FW/Updater.app"
-"${SIGN[@]}" "$APP/Contents/Frameworks/Sparkle.framework"
+if ! "$STANDALONE"; then
+  # Fork builds may opt into their own signed feed when the publisher has one.
+  if [[ -n "${UPDATE_FEED_URL:-}" && -n "${UPDATE_PUBLIC_KEY:-}" ]]; then
+    plutil -insert SUFeedURL -string "$UPDATE_FEED_URL" "$APP/Contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$UPDATE_PUBLIC_KEY" "$APP/Contents/Info.plist"
+    plutil -insert SUEnableAutomaticChecks -bool YES "$APP/Contents/Info.plist"
+    plutil -insert SUScheduledCheckInterval -integer 86400 "$APP/Contents/Info.plist"
+  fi
+  "${SIGN[@]}" "$FW/Autoupdate"
+  "${SIGN[@]}" "$FW/Updater.app"
+  "${SIGN[@]}" "$APP/Contents/Frameworks/Sparkle.framework"
+fi
 "${SIGN[@]}" "$APP"
-codesign --verify --deep --strict "$APP" && echo "built: $APP ($VERSION)"
+codesign --verify --deep --strict "$APP"
+echo "built: $APP ($VERSION)"

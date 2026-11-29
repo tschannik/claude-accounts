@@ -36,6 +36,8 @@ enum Paths {
 }
 
 func log(_ message: String) {
+    // A callback can carry credentials in any URL component, including an opaque path.
+    guard message.range(of: "claude:", options: .caseInsensitive) == nil else { return }
     try? FileManager.default.createDirectory(atPath: Paths.root, withIntermediateDirectories: true)
     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
     let line = "\(f.string(from: Date())) \(message)\n"
@@ -53,8 +55,8 @@ enum Registry {
         return text.split(separator: "\n").compactMap { line in
             guard !line.hasPrefix("#") else { return nil }
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 3, !f[0].isEmpty else { return nil }
-            return Account(name: f[0], dataDir: f[1] == "-" ? nil : f[1], appPath: f[2])
+            guard f.count >= 3, validName(f[0]) else { return nil }
+            return Account(name: f[0], dataDir: f[1] == "-" ? nil : f[1], appPath: f[1] == "-" ? (Paths.sourceApp ?? f[2]) : f[2])
         }
     }
 
@@ -65,6 +67,6 @@ enum Registry {
     }
 
     static func validName(_ s: String) -> Bool {
-        s.range(of: "^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$", options: .regularExpression) != nil
+        s.range(of: "^[A-Za-z0-9][A-Za-z0-9_-]{0,30}\\z", options: .regularExpression) != nil
     }
 }

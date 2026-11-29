@@ -39,7 +39,7 @@ func hideUnneededMenus() {
     }
 }
 
-enum Links { static let repo = URL(string: "https://github.com/tschannik/claude-accounts")! }
+enum Links { static let repo = URL(string: "https://github.com/mesummer/claude-accounts")! }
 
 @MainActor
 func showAbout() {
@@ -47,7 +47,7 @@ func showAbout() {
     let credits = NSMutableAttributedString(
         string: "Run several Claude desktop accounts side by side, and send every claude:// link to the right one.\n\nUnofficial, not affiliated with Anthropic.\n",
         attributes: [.font: NSFont.systemFont(ofSize: 11), .paragraphStyle: para, .foregroundColor: NSColor.labelColor])
-    credits.append(NSAttributedString(string: "github.com/tschannik/claude-accounts",
+    credits.append(NSAttributedString(string: "github.com/mesummer/claude-accounts",
         attributes: [.font: NSFont.systemFont(ofSize: 11), .paragraphStyle: para, .link: Links.repo]))
     NSApp.activate(ignoringOtherApps: true)
     NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
@@ -79,7 +79,9 @@ struct ClaudeAccountsApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Claude Accounts") { showAbout() }
+                #if canImport(Sparkle)
                 Button("Check for Updates…") { Updates.shared.checkNow() }.disabled(!Updates.shared.enabled)
+                #endif
             }
             CommandGroup(replacing: .newItem) {
                 Button("Add Account…") { Manager.shared.showAdd = true }.keyboardShortcut("n")
@@ -113,6 +115,9 @@ enum Entry {
                 }
                 exit(0)
             case "--render-app-icon": // build-time: ClaudeAccounts --render-app-icon out.icns
+                if args.count == 4, let artwork = NSImage(contentsOfFile: args[3]) {
+                    exit(MainActor.assumeIsolated { writeAppIcon(to: args[2], artwork: artwork) } ? 0 : 1)
+                }
                 _ = NSApplication.shared
                 exit(args.count > 2 && MainActor.assumeIsolated({ writeAppIcon(to: args[2]) }) ? 0 : 1)
             case "--render-readme-assets": // docs build: ClaudeAccounts --render-readme-assets <dir>

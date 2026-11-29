@@ -66,7 +66,7 @@ struct ContentView: View {
                 firstRun
             } else {
                 mascotRow
-                if let link = m.pendingLink { linkCard(link).padding(.horizontal, 20).padding(.bottom, 10) }
+                if m.pendingLink != nil { linkCard.padding(.horizontal, 20).padding(.bottom, 10) }
                 ScrollView {
                     VStack(spacing: 10) {
                         ForEach(m.accounts) { row($0) }
@@ -196,7 +196,7 @@ struct ContentView: View {
     }
 
     /// Unmissable call to action: filled accent banner with a pulsing ring, while the rest of the window steps back.
-    private func linkCard(_ url: URL) -> some View {
+    private var linkCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 ZStack {
@@ -212,10 +212,7 @@ struct ContentView: View {
                 Spacer()
                 Button("Cancel") { m.pendingLink = nil }.buttonStyle(.bordered).tint(.white).keyboardShortcut(.cancelAction)
             }
-            Text(url.absoluteString).font(.system(size: 11, design: .monospaced))
-                .lineLimit(1).truncationMode(.middle).help(url.absoluteString)
-                .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.18)))
+
         }
         .foregroundStyle(.white)
         .padding(14)
