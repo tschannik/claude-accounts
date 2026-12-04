@@ -87,6 +87,8 @@ open "build/Claude Accounts.app"
 
 Needs the Xcode command line tools (Swift 5.9 or later). No third-party dependencies.
 
+Use `scripts/build-app.sh --standalone` for a local build without Sparkle or automatic updates.
+
 ## Contributing
 
 Pull requests are welcome: fork, branch, open a PR. `main` is protected, so changes land through reviewed pull
@@ -96,6 +98,8 @@ Releases are cut by the maintainer by pushing a `v*` tag; the
 [release workflow](.github/workflows/release.yml) builds, signs, notarizes and drafts the GitHub Release.
 Publishing the draft is what makes the update visible to installed apps. The release text comes from
 `release-notes/<version>.md` (falling back to the commit list) and is used for both the draft and the update window.
+
+Run `bash tests/regression.sh` for the account cleanup and callback privacy regression checks.
 
 ## License
 

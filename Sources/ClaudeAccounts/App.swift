@@ -79,7 +79,9 @@ struct ClaudeAccountsApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Claude Accounts") { showAbout() }
+                #if canImport(Sparkle)
                 Button("Check for Updates…") { Updates.shared.checkNow() }.disabled(!Updates.shared.enabled)
+                #endif
             }
             CommandGroup(replacing: .newItem) {
                 Button("Add Account…") { Manager.shared.showAdd = true }.keyboardShortcut("n")

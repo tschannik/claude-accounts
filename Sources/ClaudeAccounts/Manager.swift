@@ -93,9 +93,19 @@ final class Manager: ObservableObject {
         try FileManager.default.moveItem(atPath: tmp, toPath: a.appPath)
     }
 
+    private func validateAppPath(_ a: Account) throws {
+        if a.dataDir == nil {
+            guard a.appPath == Paths.sourceApp else { throw AppError(message: "The original Claude app has moved or is missing. Reopen Claude Accounts after placing Claude in Applications.") }
+        } else if !AccountFiles.ownsCopy(a) {
+            throw AppError(message: "This copy is outside the managed account folder.")
+        }
+    }
+
     /// Makes sure the account has a copy; refreshes it when behind (never downgrades, never while running).
     func ensureCopy(_ a: Account) throws {
-        guard let src = Paths.sourceApp, a.appPath != src else { return }
+        try validateAppPath(a)
+        guard a.dataDir != nil else { return }
+        guard let src = Paths.sourceApp else { throw AppError(message: "Claude.app was not found in Applications.") }
         guard FileManager.default.fileExists(atPath: a.appPath) else { log("clone for \(a.name)"); return try clone(a) }
         guard let cv = bundleVersion(a.appPath), let sv = bundleVersion(src),
               sv.compare(cv, options: .numeric) == .orderedDescending else { return }
@@ -108,7 +118,11 @@ final class Manager: ObservableObject {
 
     func start(_ a: Account) throws {
         refresh()
-        if running[a.name] != nil { run("/usr/bin/open", ["-a", a.appPath]); return }
+        if running[a.name] != nil {
+            try validateAppPath(a)
+            run("/usr/bin/open", ["-a", a.appPath])
+            return
+        }
         if let dd = a.dataDir, let other = dirUsers(dd).first {
             throw AppError(message: "\(a.name) is already running through another launcher (pid \(other)). Quit it first, so one data folder is never opened twice.")
         }
@@ -133,8 +147,15 @@ final class Manager: ObservableObject {
                 guard up else { error = "\(a.name) did not start."; return }
                 try? await Task.sleep(nanoseconds: 4_000_000_000) // let the app finish booting before the link event
             }
-            log("deliver to \(a.name): \(url.absoluteString)")
-            run("/usr/bin/open", ["-a", a.appPath, url.absoluteString])
+            try validateAppPath(a)
+            log("deliver to \(a.name)")
+            let configuration = NSWorkspace.OpenConfiguration()
+            do {
+                try await NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: a.appPath),
+                                                  configuration: configuration)
+            } catch {
+                throw AppError(message: "macOS could not open the link in \(a.name).")
+            }
         } catch { self.error = error.localizedDescription }
         refresh()
     }
@@ -180,14 +201,14 @@ final class Manager: ObservableObject {
     /// First account of a fresh setup: the user's existing Claude login (default data folder, original app).
     func addExistingLogin(named name: String) {
         guard let src = Paths.sourceApp else { error = "Claude.app was not found in /Applications."; return }
-        guard Registry.validName(name), !accounts.contains(where: { $0.name == name }) else { error = "Pick a different name (letters, digits, - and _)."; return }
+        guard Registry.validName(name), !accounts.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { error = "Pick a different name (letters, digits, - and _)."; return }
         accounts.append(Account(name: name, dataDir: nil, appPath: src))
         Registry.save(accounts); log("added \(name) (default login)")
     }
 
     func add(named name: String) {
         guard Registry.validName(name) else { error = "Names may use letters, digits, - and _ (max 31)."; return }
-        guard !accounts.contains(where: { $0.name == name }) else { error = "'\(name)' already exists."; return }
+        guard !accounts.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { error = "'\(name)' already exists."; return }
         let a = accountsForNew(name)
         do { try ensureCopy(a) } catch { self.error = error.localizedDescription; return }
         accounts.append(a); Registry.save(accounts); log("added \(name)")
@@ -198,8 +219,12 @@ final class Manager: ObservableObject {
     func remove(_ a: Account) {
         refresh()
         guard running[a.name] == nil else { error = "Quit \(a.name) first."; return }
-        if a.appPath != Paths.sourceApp { try? FileManager.default.removeItem(atPath: (a.appPath as NSString).deletingLastPathComponent) }
-        try? FileManager.default.removeItem(atPath: launcherPath(a))
+        // Older registries could contain names differing only in case on a case-insensitive volume.
+        let hasAlias = accounts.contains { $0.name != a.name && $0.name.caseInsensitiveCompare(a.name) == .orderedSame }
+        if !hasAlias {
+            do { try AccountFiles.remove(a) }
+            catch { self.error = error.localizedDescription; return }
+        }
         accounts.removeAll { $0.name == a.name }
         Registry.save(accounts); log("removed \(a.name)")
     }
@@ -210,9 +235,10 @@ final class Manager: ObservableObject {
     func hasLauncher(_ a: Account) -> Bool { FileManager.default.fileExists(atPath: launcherPath(a)) }
 
     func makeLauncher(_ a: Account) {
+        guard AccountFiles.canManageLauncher(a) else { error = "The launcher folder is not safe to modify."; return }
         let app = launcherPath(a), fm = FileManager.default
         do {
-            try? fm.removeItem(atPath: app)
+            try AccountFiles.removeIfPresent(app)
             try fm.createDirectory(atPath: app + "/Contents/MacOS", withIntermediateDirectories: true)
             try fm.createDirectory(atPath: app + "/Contents/Resources", withIntermediateDirectories: true)
             let script = app + "/Contents/MacOS/launch"
@@ -287,7 +313,7 @@ final class Manager: ObservableObject {
     func route(_ url: URL) {
         guard url.scheme == "claude" else { return }
         guard !accounts.isEmpty else { error = "Add an account first."; showMainWindow(); return }
-        log("link received: \(url.absoluteString)")
+        log("link received")
         pendingLink = url
         showMainWindow()
     }

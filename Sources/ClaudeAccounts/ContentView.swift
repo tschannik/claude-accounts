@@ -197,7 +197,8 @@ struct ContentView: View {
 
     /// Unmissable call to action: filled accent banner with a pulsing ring, while the rest of the window steps back.
     private func linkCard(_ url: URL) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let preview = callbackPreview(url)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 ZStack {
                     Circle().stroke(Color.white.opacity(0.7), lineWidth: 2).frame(width: 34, height: 34)
@@ -212,8 +213,8 @@ struct ContentView: View {
                 Spacer()
                 Button("Cancel") { m.pendingLink = nil }.buttonStyle(.bordered).tint(.white).keyboardShortcut(.cancelAction)
             }
-            Text(url.absoluteString).font(.system(size: 11, design: .monospaced))
-                .lineLimit(1).truncationMode(.middle).help(url.absoluteString)
+            Text(verbatim: preview).font(.system(size: 11, design: .monospaced))
+                .lineLimit(1).truncationMode(.middle).help(Text(verbatim: preview))
                 .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.18)))
         }

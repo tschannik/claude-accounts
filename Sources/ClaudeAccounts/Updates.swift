@@ -1,4 +1,6 @@
+#if canImport(Sparkle)
 import Sparkle
+#endif
 import SwiftUI
 
 /// Sparkle auto-update: a daily background check against the appcast attached to the latest GitHub release.
@@ -11,6 +13,7 @@ final class Updates: ObservableObject {
     @Published var found = Date.distantPast
     @Published var available = false
 
+    #if canImport(Sparkle)
     private let delegate = Delegate()
     private(set) var controller: SPUStandardUpdaterController?
 
@@ -30,4 +33,5 @@ final class Updates: ObservableObject {
         var onFound: (() -> Void)?
         func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { onFound?() }
     }
+    #endif
 }
