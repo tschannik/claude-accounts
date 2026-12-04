@@ -50,6 +50,9 @@ struct Regression {
         precondition(exists(external + "/Claude work.app"))
         precondition(!Registry.validName("../work") && !Registry.validName("work\n"))
 
+        precondition(callbackPreview(URL(string: "claude://login/callback?item=omitted#hidden")!) == "claude://login/callback")
+        precondition(callbackPreview(URL(string: "claude://name:password@login:123/a%2Fb?item=omitted")!) == "claude://login/a%2Fb")
+
         log("link received")
         log("link received: claude://login/callback?code=private-query#private-fragment")
         log("deliver to work: CLAUDE:private-path")

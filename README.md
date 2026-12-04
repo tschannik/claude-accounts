@@ -24,8 +24,8 @@ Claude Accounts fixes that, and gives you a small window to start and manage you
 
 ## Install
 
-1. Build this fork with `scripts/build-app.sh --standalone`, or unzip a standalone build supplied by the fork owner.
-2. Move **Claude Accounts.app** into Applications. Local builds use an ad-hoc signature.
+1. Download the latest `Claude-Accounts-x.y.z.dmg` from [Releases](../../releases/latest).
+2. Open it and drag **Claude Accounts** into Applications. The app is signed and notarized, so it just opens.
 3. Start it from Launchpad, Spotlight or Raycast. Your current Claude sign-in becomes the first account; name it.
 4. Press **Add account** for each further sign-in, then **Start** it once and sign in.
 
@@ -49,7 +49,7 @@ Requires macOS 13 or later and [Claude Desktop](https://claude.ai/download) in `
 - **One copy of `Claude.app` per account.** An APFS clone (`cp -Rc`): instant, no extra disk space, and the code
   signature stays valid. The first account keeps using `/Applications/Claude.app`.
 - **Each account runs with its own `--user-data-dir`.**
-- **Delivery by app path.** Launch Services opens each link in the selected application bundle,
+- **Delivery by app path.** `open -a "<that account's copy>" claude://...` reaches the instance running from that path,
   even though all copies share a bundle ID.
 - **Claude Accounts owns the `claude://` scheme** while link routing is on. Claude re-registers itself as the handler on
   every start, so a tiny LaunchAgent (`~/Library/LaunchAgents/dev.yannik.claude-accounts.claim.plist`) watches the
@@ -59,15 +59,16 @@ State lives in `~/Library/Application Support/claude-accounts/` (account list `a
 
 ## Updates
 
-The standalone build has no automatic updater. Replace the app with a newer build from this fork to update it.
+Claude Accounts updates itself with [Sparkle](https://sparkle-project.org): it checks once a day and offers new
+versions in a standard update window. Every update is signed with the project's EdDSA key and notarized by Apple.
+You can also use **Claude Accounts > Check for Updates...** in the menu bar.
 
 ## Safety
 
 - Never opens one data folder from two processes: it refuses and tells you which launcher already has it.
 - Never downgrades a copy. A copy is refreshed to the installed Claude version only while that account is not running.
 - Never quits, restarts or touches a running Claude, and never reads or writes Claude's data folders.
-- Only `claude://` links are routed. The chooser keeps the URL in memory and forwards it through Launch Services.
-- If you used an older upstream build, its existing `~/Library/Application Support/claude-accounts/claude-accounts.log` may contain sign-in links. You can delete that diagnostic file after quitting the old app.
+- Only `claude://` links are routed.
 
 To switch everything off, turn the link-routing toggle off (this restores Claude as the handler and removes the
 LaunchAgent), then delete the app.
@@ -80,15 +81,25 @@ LaunchAgent), then delete the app.
 ## Build from source
 
 ```sh
-scripts/build-app.sh --standalone  # builds build/Claude Accounts.app, ad-hoc signed
+scripts/build-app.sh          # builds build/Claude Accounts.app, ad-hoc signed
 open "build/Claude Accounts.app"
 ```
 
 Needs the Xcode command line tools (Swift 5.9 or later). No third-party dependencies.
 
+Use `scripts/build-app.sh --standalone` for a local build without Sparkle or automatic updates.
+
 ## Contributing
 
-Run `bash tests/regression.sh` for the account removal and callback logging checks.
+Pull requests are welcome: fork, branch, open a PR. `main` is protected, so changes land through reviewed pull
+requests. CI builds every PR.
+
+Releases are cut by the maintainer by pushing a `v*` tag; the
+[release workflow](.github/workflows/release.yml) builds, signs, notarizes and drafts the GitHub Release.
+Publishing the draft is what makes the update visible to installed apps. The release text comes from
+`release-notes/<version>.md` (falling back to the commit list) and is used for both the draft and the update window.
+
+Run `bash tests/regression.sh` for the account cleanup and callback privacy regression checks.
 
 ## License
 
